@@ -9088,8 +9088,7 @@
         setR3Mode(r3Ctrl.mode === 'minimized' ? 'corner' : 'minimized');
       }
     });
-
-    // Silent True Voice Recognition (防假死重啟 + 階段鎖定防誤觸)
+// Silent True Voice Recognition (防假死重啟 + 階段鎖定防誤觸)
     r3Ctrl.voiceRecStarted = false;
     r3Ctrl.lastVoiceTriggerTs = 0;
 
@@ -9111,7 +9110,6 @@
       };
 
       rec.onresult = (ev) => {
-        // R3 講話中，或剛觸發完 1.5 秒冷卻內，不重複觸發
         if (r3Ctrl.speaking) return;
         if (Date.now() - r3Ctrl.lastVoiceTriggerTs < 1500) return;
 
@@ -9122,18 +9120,16 @@
         const t = transcript.trim().toLowerCase();
         if (!t) return;
 
-        // 階段鎖定：判斷 R3 目前在「中央舞台」還是「左下角」，只聽該階段的台詞，絕不誤觸！
         const container = document.getElementById('r3MasterContainer');
         const isStageMode = container && container.classList.contains('r3-mode-stage');
         const activeCues = isStageMode
-          ? ['enter', 'france', 'hello']   // 前半場（中央舞台）只聽這 3 句
-          : ['4', '3', '2', '1'];          // 進場後（左下角）只聽這 4 句，講到「進場」也不會亂跳
+          ? ['enter', 'france', 'hello']
+          : ['4', '3', '2', '1'];
 
         for (const cueKey of activeCues) {
           const item = R3_LINES[cueKey];
           if (!item || !item.keywords) continue;
 
-          // 針對 enter 額外容錯「我們現場 / 進場吧」，維持 3~4 字避免日常誤觸
           const kws = cueKey === 'enter'
             ? [...item.keywords, '我們現場', '進場吧']
             : item.keywords;
@@ -9147,7 +9143,6 @@
       };
 
       rec.onerror = (ev) => {
-        // 只有「明確拒絕麥克風權限」才真正停止，其他網路/無聲錯誤一律交給 onend 自動復活
         if (ev && (ev.error === 'not-allowed' || ev.error === 'service-not-allowed')) {
           shouldKeepListening = false;
           r3Ctrl.voiceRecStarted = false;
@@ -9156,7 +9151,6 @@
 
       rec.onend = () => {
         if (!shouldKeepListening) return;
-        // 就算重啟偶爾失敗，也絕不把開關關死，隔 800ms 再試一次
         setTimeout(() => {
           try {
             rec.start();
@@ -9182,10 +9176,13 @@
         }
       }, 500);
 
-      // 補救機制：如果開網頁時被 Chrome 擋下，只要老師點一下畫面或按任意鍵就會立刻喚醒麥克風
       const wakeMicOnGesture = () => {
         if (!r3Ctrl.voiceRecStarted) startSilentVoiceListener();
       };
       window.addEventListener('pointerdown', wakeMicOnGesture, { passive: true });
       window.addEventListener('keydown', wakeMicOnGesture, { passive: true });
     }
+
+  </script>
+</body>
+</html>
