@@ -9089,42 +9089,78 @@
       }
     });
 
-    // Silent True Voice Recognition (Runs automatically on HTTPS GitHub Pages, with mobile Chrome gesture fallback!)
+    // Silent True Voice Recognition (防假死重啟 + 階段鎖定防誤觸)
     r3Ctrl.voiceRecStarted = false;
+    r3Ctrl.lastVoiceTriggerTs = 0;
+
     function startSilentVoiceListener() {
       if (!IS_R3_HOST_MODE) return;
       if (r3Ctrl.voiceRecStarted) return;
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) return;
+
       const rec = new SR();
       rec.lang = 'zh-TW';
       rec.continuous = true;
       rec.interimResults = true;
-      rec.onstart = () => { r3Ctrl.voiceRecStarted = true; };
+
+      let shouldKeepListening = true;
+
+      rec.onstart = () => {
+        r3Ctrl.voiceRecStarted = true;
+      };
+
       rec.onresult = (ev) => {
         if (r3Ctrl.speaking) return;
+        if (Date.now() - r3Ctrl.lastVoiceTriggerTs < 1500) return;
+
         let transcript = '';
         for (let i = ev.resultIndex; i < ev.results.length; i++) {
           transcript += ev.results[i][0].transcript;
         }
         const t = transcript.trim().toLowerCase();
-        for (const cueKey of ['4', '3', '2', '1', 'enter', 'france', 'hello']) {
+        if (!t) return;
+
+        const container = document.getElementById('r3MasterContainer');
+        const isStageMode = container && container.classList.contains('r3-mode-stage');
+        const activeCues = isStageMode
+          ? ['enter', 'france', 'hello']
+          : ['4', '3', '2', '1'];
+
+        for (const cueKey of activeCues) {
           const item = R3_LINES[cueKey];
-          if (item && item.keywords.some(kw => t.includes(kw))) {
+          if (!item || !item.keywords) continue;
+
+          const kws = cueKey === 'enter'
+            ? [...item.keywords, '我們現場', '進場吧']
+            : item.keywords;
+
+          if (kws.some(kw => t.includes(kw))) {
+            r3Ctrl.lastVoiceTriggerTs = Date.now();
             window.triggerR3Line(cueKey);
             break;
           }
         }
       };
+
       rec.onerror = (ev) => {
         if (ev && (ev.error === 'not-allowed' || ev.error === 'service-not-allowed')) {
+          shouldKeepListening = false;
           r3Ctrl.voiceRecStarted = false;
         }
       };
+
       rec.onend = () => {
-        if (!r3Ctrl.voiceRecStarted) return;
-        setTimeout(() => { try { rec.start(); } catch (e) { r3Ctrl.voiceRecStarted = false; } }, 350);
+        if (!shouldKeepListening) return;
+        setTimeout(() => {
+          try {
+            rec.start();
+          } catch (e) {
+            setTimeout(() => { try { rec.start(); } catch (_) {} }, 800);
+          }
+        }, 250);
       };
+
       try {
         rec.start();
         r3Ctrl.voiceRecStarted = true;
@@ -9140,6 +9176,12 @@
           setR3Mode('corner');
         }
       }, 500);
+
+      const wakeMicOnGesture = () => {
+        if (!r3Ctrl.voiceRecStarted) startSilentVoiceListener();
+      };
+      window.addEventListener('pointerdown', wakeMicOnGesture, { passive: true });
+      window.addEventListener('keydown', wakeMicOnGesture, { passive: true });
     }
 
   </script>
