@@ -9089,81 +9089,83 @@
       }
     });
 
-    // Silent True Voice Recognition (防假死重啟 + 階段鎖定防誤觸)
+   // Silent True Voice Recognition (修正鎖死 Bug + 永不假死 + 階段防誤觸)
     r3Ctrl.voiceRecStarted = false;
     r3Ctrl.lastVoiceTriggerTs = 0;
+    let r3RecInstance = null;
+    let r3ShouldListen = true;
 
     function startSilentVoiceListener() {
-      if (!IS_R3_HOST_MODE) return;
+      if (!IS_R3_HOST_MODE || !r3ShouldListen) return;
       if (r3Ctrl.voiceRecStarted) return;
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) return;
 
-      const rec = new SR();
-      rec.lang = 'zh-TW';
-      rec.continuous = true;
-      rec.interimResults = true;
+      if (!r3RecInstance) {
+        const rec = new SR();
+        rec.lang = 'zh-TW';
+        rec.continuous = true;
+        rec.interimResults = true;
 
-      let shouldKeepListening = true;
+        rec.onstart = () => {
+          r3Ctrl.voiceRecStarted = true;
+          const dot = document.getElementById('r3MicAliveDot');
+          if (dot) dot.style.backgroundColor = '#34d399'; // 綠燈：收音中
+        };
 
-      rec.onstart = () => {
-        r3Ctrl.voiceRecStarted = true;
-      };
+        rec.onresult = (ev) => {
+          if (r3Ctrl.speaking) return;
+          if (Date.now() - r3Ctrl.lastVoiceTriggerTs < 1500) return;
 
-      rec.onresult = (ev) => {
-        if (r3Ctrl.speaking) return;
-        if (Date.now() - r3Ctrl.lastVoiceTriggerTs < 1500) return;
-
-        let transcript = '';
-        for (let i = ev.resultIndex; i < ev.results.length; i++) {
-          transcript += ev.results[i][0].transcript;
-        }
-        const t = transcript.trim().toLowerCase();
-        if (!t) return;
-
-        const container = document.getElementById('r3MasterContainer');
-        const isStageMode = container && container.classList.contains('r3-mode-stage');
-        const activeCues = isStageMode
-          ? ['enter', 'france', 'hello']
-          : ['4', '3', '2', '1'];
-
-        for (const cueKey of activeCues) {
-          const item = R3_LINES[cueKey];
-          if (!item || !item.keywords) continue;
-
-          const kws = cueKey === 'enter'
-            ? [...item.keywords, '我們現場', '進場吧']
-            : item.keywords;
-
-          if (kws.some(kw => t.includes(kw))) {
-            r3Ctrl.lastVoiceTriggerTs = Date.now();
-            window.triggerR3Line(cueKey);
-            break;
+          let transcript = '';
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            transcript += ev.results[i][0].transcript;
           }
-        }
-      };
+          const t = transcript.trim().toLowerCase();
+          if (!t) return;
 
-      rec.onerror = (ev) => {
-        if (ev && (ev.error === 'not-allowed' || ev.error === 'service-not-allowed')) {
-          shouldKeepListening = false;
+          const container = document.getElementById('r3MasterContainer');
+          const isStageMode = container && container.classList.contains('r3-mode-stage');
+          const activeCues = isStageMode
+            ? ['enter', 'france', 'hello']
+            : ['4', '3', '2', '1'];
+
+          for (const cueKey of activeCues) {
+            const item = R3_LINES[cueKey];
+            if (!item || !item.keywords) continue;
+            const kws = cueKey === 'enter'
+              ? [...item.keywords, '我們現場', '進場吧']
+              : item.keywords;
+
+            if (kws.some(kw => t.includes(kw))) {
+              r3Ctrl.lastVoiceTriggerTs = Date.now();
+              window.triggerR3Line(cueKey);
+              break;
+            }
+          }
+        };
+
+        rec.onerror = (ev) => {
           r3Ctrl.voiceRecStarted = false;
-        }
-      };
-
-      rec.onend = () => {
-        if (!shouldKeepListening) return;
-        setTimeout(() => {
-          try {
-            rec.start();
-          } catch (e) {
-            setTimeout(() => { try { rec.start(); } catch (_) {} }, 800);
+          if (ev && (ev.error === 'not-allowed' || ev.error === 'service-not-allowed')) {
+            r3ShouldListen = false;
           }
-        }, 250);
-      };
+        };
+
+        rec.onend = () => {
+          // 一斷線就立刻解除鎖定，絕不卡死
+          r3Ctrl.voiceRecStarted = false;
+          if (!r3ShouldListen) return;
+          setTimeout(() => {
+            startSilentVoiceListener();
+          }, 300);
+        };
+
+        r3RecInstance = rec;
+      }
 
       try {
-        rec.start();
-        r3Ctrl.voiceRecStarted = true;
+        r3RecInstance.start();
       } catch (e) {
         r3Ctrl.voiceRecStarted = false;
       }
